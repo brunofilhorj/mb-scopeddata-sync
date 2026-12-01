@@ -8,4 +8,5 @@ public sealed record PublishedScopedEvent(
     string Topic,
     long Version,
     string PayloadJson,
-    DateTimeOffset OccurredAtUtc);
+    DateTimeOffset OccurredAtUtc,
+    string? ProtectionJson = null);

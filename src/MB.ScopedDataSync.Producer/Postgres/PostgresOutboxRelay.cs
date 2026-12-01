@@ -49,7 +49,8 @@ public sealed class PostgresOutboxRelay(NpgsqlDataSource dataSource, IOutboxKafk
                 reader.GetString(4),
                 reader.GetInt64(5),
                 reader.GetString(6),
-                reader.GetFieldValue<DateTimeOffset>(7)));
+                reader.GetFieldValue<DateTimeOffset>(8),
+                reader.IsDBNull(7) ? null : reader.GetString(7)));
         }
 
         return batch;

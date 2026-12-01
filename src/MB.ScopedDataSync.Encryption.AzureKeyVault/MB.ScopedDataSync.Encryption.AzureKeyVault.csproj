@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Azure Key Vault data-key provider for MB.ScopedDataSync encryption.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MB.ScopedDataSync.Encryption\MB.ScopedDataSync.Encryption.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity" />
+    <PackageReference Include="Azure.Security.KeyVault.Keys" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+</Project>

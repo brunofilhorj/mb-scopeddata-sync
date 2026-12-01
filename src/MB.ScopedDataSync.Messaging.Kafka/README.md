@@ -70,6 +70,8 @@ services.AddScopedDataSync<EntityProfile>(sync =>
 
 `GroupId` é um por serviço e cobre todos os `FromKafkaTopic`. O nome do tópico é o gravado na outbox daquele escopo. A chave da mensagem é o `entityId`. O valor traz `entityId`, `scope`, `version`, `occurredAtUtc` e `payload`.
 
+Quando a criptografia opcional está ativa, o adapter decifra o payload antes de chamar `ApplyEventAsync`; o updater e os stores continuam recebendo o tipo original. `RequireEncryptedPayloads` controla a aceitação temporária de mensagens antigas em claro. Se o KMS/Key Vault estiver indisponível, a partição não confirma offset e tenta novamente. Veja o [guia de criptografia](../MB.ScopedDataSync.Encryption/README.md).
+
 ## Produtor
 
 O serviço de negócio chama `IScopedEventPublisher.PublishAsync`. Este pacote só entra no envio: registra o cliente e deixa o relay do `Producer` publicar.

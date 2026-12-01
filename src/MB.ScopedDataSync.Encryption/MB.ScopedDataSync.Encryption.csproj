@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Client-side encryption for scoped data sync event payloads.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MB.ScopedDataSync.Abstractions\MB.ScopedDataSync.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+</Project>

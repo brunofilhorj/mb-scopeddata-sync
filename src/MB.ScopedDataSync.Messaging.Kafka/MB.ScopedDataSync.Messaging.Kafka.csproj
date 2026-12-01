@@ -5,6 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="..\MB.ScopedDataSync.Abstractions\MB.ScopedDataSync.Abstractions.csproj" />
     <ProjectReference Include="..\MB.ScopedDataSync.Consumer\MB.ScopedDataSync.Consumer.csproj" />
+    <ProjectReference Include="..\MB.ScopedDataSync.Encryption\MB.ScopedDataSync.Encryption.csproj" />
     <ProjectReference Include="..\MB.ScopedDataSync.Producer\MB.ScopedDataSync.Producer.csproj" />
   </ItemGroup>
   <ItemGroup>

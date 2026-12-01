@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Abstractions\MB.ScopedDataSync.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Consumer\MB.ScopedDataSync.Consumer.csproj" />
+    <ProjectReference Include="..\..\src\MB.ScopedDataSync.Encryption\MB.ScopedDataSync.Encryption.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Caching.InMemory\MB.ScopedDataSync.Caching.InMemory.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Caching.Redis\MB.ScopedDataSync.Caching.Redis.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Storage.Postgres\MB.ScopedDataSync.Storage.Postgres.csproj" />

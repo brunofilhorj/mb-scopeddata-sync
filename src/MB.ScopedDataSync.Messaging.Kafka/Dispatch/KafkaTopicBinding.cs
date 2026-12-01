@@ -1,3 +1,4 @@
+using MB.ScopedDataSync.Encryption;
 using MB.ScopedDataSync.Messaging.Kafka.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -39,12 +40,30 @@ internal sealed class KafkaTopicBinding<TPayload>(string topic, string scope) : 
         ScopedEventEnvelope<TPayload> envelope;
         try
         {
-            envelope = KafkaEnvelopeReader.Read<TPayload>(value);
+            envelope = await KafkaEnvelopeReader.ReadAsync<TPayload>(
+                value,
+                Topic,
+                services.GetService<ScopedPayloadCryptography>(),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (PayloadKeyProviderException exception)
+        {
+            return await RetryAsync(
+                logger,
+                errors,
+                KafkaEnvelopeReader.TryReadEntityId(value),
+                exception,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return await RejectAsync(services, logger, errors, KafkaEnvelopeReader.TryReadEntityId(value), exception, cancellationToken)
-                .ConfigureAwait(false);
+            return await RejectAsync(
+                services,
+                logger,
+                errors,
+                KafkaEnvelopeReader.TryReadEntityId(value),
+                exception,
+                cancellationToken).ConfigureAwait(false);
         }
 
         if (envelope.Version <= 0)
@@ -96,6 +115,27 @@ internal sealed class KafkaTopicBinding<TPayload>(string topic, string scope) : 
                 cancellationToken).ConfigureAwait(false);
             return KafkaCommitDecision.Retry;
         }
+    }
+
+    private async Task<KafkaCommitDecision> RetryAsync(
+        ILogger logger,
+        IScopedDataSyncErrorHandler errors,
+        string? entityId,
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        logger.LogError(exception, "Kafka topic {Topic} could not decrypt the payload. The offset stays open.", Topic);
+        await ScopedDataSyncErrorNotifications.NotifyAsync(
+            errors,
+            logger,
+            new ScopedDataSyncFailure(
+                ScopedDataSyncFailureKind.KafkaMessageRetrying,
+                scope,
+                entityId ?? "unknown",
+                "kafka.decrypt",
+                exception),
+            cancellationToken).ConfigureAwait(false);
+        return KafkaCommitDecision.Retry;
     }
 
     private async Task<KafkaCommitDecision> RejectAsync(

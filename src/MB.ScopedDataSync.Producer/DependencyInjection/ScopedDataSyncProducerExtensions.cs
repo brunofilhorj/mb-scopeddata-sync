@@ -1,4 +1,5 @@
 using MB.ScopedDataSync.Abstractions.Errors;
+using MB.ScopedDataSync.Encryption;
 using MB.ScopedDataSync.Producer.Hosting;
 using MB.ScopedDataSync.Producer.Outbox;
 using MB.ScopedDataSync.Producer.Postgres;
@@ -35,7 +36,8 @@ public static class ScopedDataSyncProducerExtensions
         services.AddSingleton<IScopedEventPublisher>(serviceProvider =>
             new ScopedEventPublisher(
                 serviceProvider.GetRequiredService<IEventOutbox>(),
-                serviceProvider.GetRequiredService<TimeProvider>()));
+                serviceProvider.GetRequiredService<TimeProvider>(),
+                serviceProvider.GetService<ScopedPayloadCryptography>()));
 
         if (options.EnsureSchemaOnStartup)
         {

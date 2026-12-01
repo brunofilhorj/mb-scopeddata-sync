@@ -47,6 +47,10 @@ public sealed class PostgresEventOutbox(NpgsqlDataSource dataSource) : IEventOut
             command.Parameters.AddWithValue("topic", published.Topic);
             command.Parameters.AddWithValue("version", published.Version);
             command.Parameters.Add(new NpgsqlParameter("payload", NpgsqlDbType.Jsonb) { Value = published.PayloadJson });
+            command.Parameters.Add(new NpgsqlParameter("protection", NpgsqlDbType.Jsonb)
+            {
+                Value = published.ProtectionJson is null ? DBNull.Value : published.ProtectionJson
+            });
             command.Parameters.AddWithValue("occurred_at_utc", published.OccurredAtUtc);
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }

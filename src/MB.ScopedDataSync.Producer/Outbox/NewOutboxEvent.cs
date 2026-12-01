@@ -6,4 +6,7 @@ public sealed record NewOutboxEvent(
     string Scope,
     string Topic,
     string PayloadJson,
-    DateTimeOffset OccurredAtUtc);
+    DateTimeOffset OccurredAtUtc)
+{
+    public Func<long, MB.ScopedDataSync.Encryption.ProtectedPayload>? PayloadFactory { get; init; }
+}
