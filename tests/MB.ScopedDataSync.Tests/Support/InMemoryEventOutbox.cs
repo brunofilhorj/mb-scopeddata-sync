@@ -18,6 +18,7 @@ internal sealed class InMemoryEventOutbox : IEventOutbox
         lock (gate)
         {
             var version = _versions.AddOrUpdate(key, 1, static (_, current) => current + 1);
+            var protectedPayload = newEvent.PayloadFactory?.Invoke(version);
             var published = new PublishedScopedEvent(
                 newEvent.EventId,
                 newEvent.EntityId,
@@ -25,8 +26,9 @@ internal sealed class InMemoryEventOutbox : IEventOutbox
                 newEvent.Scope,
                 newEvent.Topic,
                 version,
-                newEvent.PayloadJson,
-                newEvent.OccurredAtUtc);
+                protectedPayload?.PayloadJson ?? newEvent.PayloadJson,
+                newEvent.OccurredAtUtc,
+                protectedPayload?.ProtectionJson);
             lock (Events)
             {
                 Events.Add(published);

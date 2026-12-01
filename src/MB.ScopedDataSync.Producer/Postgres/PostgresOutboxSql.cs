@@ -24,11 +24,15 @@ public static class PostgresOutboxSql
             topic text NOT NULL,
             version bigint NOT NULL,
             payload jsonb NOT NULL,
+            protection jsonb NULL,
             occurred_at_utc timestamptz NOT NULL,
             published_at_utc timestamptz NULL,
             CONSTRAINT pk_outbox_events PRIMARY KEY (event_id),
             CONSTRAINT ck_outbox_events_version CHECK (version > 0)
         );
+
+        ALTER TABLE outbox_events
+            ADD COLUMN IF NOT EXISTS protection jsonb NULL;
 
         CREATE UNIQUE INDEX IF NOT EXISTS ux_outbox_events_scope_version
             ON outbox_events (entity_id, scope, version);
@@ -55,6 +59,7 @@ public static class PostgresOutboxSql
             topic,
             version,
             payload,
+            protection,
             occurred_at_utc)
         VALUES (
             @event_id,
@@ -64,6 +69,7 @@ public static class PostgresOutboxSql
             @topic,
             @version,
             @payload,
+            @protection,
             @occurred_at_utc);
         """;
 
@@ -75,6 +81,7 @@ public static class PostgresOutboxSql
                topic,
                version,
                payload,
+               protection,
                occurred_at_utc
         FROM outbox_events
         WHERE published_at_utc IS NULL

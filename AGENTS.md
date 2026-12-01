@@ -14,6 +14,9 @@ Regras para alterar `MB.ScopedDataSync`, bibliotecas .NET 10 empacotadas no NuGe
 | `src/MB.ScopedDataSync.Observability` | `MB.ScopedDataSync.Observability` | `Meter` e `ActivitySource` opcionais; dashboard Grafana e regras Prometheus no pacote, sem exporter |
 | `src/MB.ScopedDataSync.Producer` | `MB.ScopedDataSync.Producer` | `Version` monotônica e outbox na mesma transação |
 | `src/MB.ScopedDataSync.Messaging.Kafka` | `MB.ScopedDataSync.Messaging.Kafka` | Hosted service opcional que assina um tópico por escopo e aplica o envelope |
+| `src/MB.ScopedDataSync.Encryption` | `MB.ScopedDataSync.Encryption` | AES-GCM/HKDF e envelope de payload cifrado opcional |
+| `src/MB.ScopedDataSync.Encryption.AwsKms` | `MB.ScopedDataSync.Encryption.AwsKms` | Provider de data key via AWS KMS |
+| `src/MB.ScopedDataSync.Encryption.AzureKeyVault` | `MB.ScopedDataSync.Encryption.AzureKeyVault` | Provider de data key via Azure Key Vault/Managed HSM |
 
 `Abstractions` é referência de projeto sem `PrivateAssets`. Quem instala `Consumer`, um adaptador ou `Producer` recebe os contratos de forma transitiva.
 
@@ -35,6 +38,9 @@ O domínio recebe `IScopeReader<T>`. `IProjectionUpdater<T>` fica registrado ape
 - `RecordSyncFailureAsync` incrementa falhas e não altera `Version` nem o payload aceito.
 - Staleness usa a idade do payload contra `StaleAfter`. O alerta passa por `IAlertCooldownGate` na chave `scope:entityId`. Falha do sink devolve o cooldown e não falha a leitura.
 - O produtor incrementa `entity_scope_versions` e insere `outbox_events` antes do commit. `kafka_key` é o `entityId`.
+- Criptografia é opt-in por escopo e acontece antes de persistir na outbox; chave por evento ou chave estável por escopo/época com HKDF local.
+- A chave protegida da época `PerScope` é compartilhada entre hosts autorizados, versionada e preservada no evento para replay. Cada processo faz unwrap uma vez por época e mantém o segredo em memória.
+- Falha de chave não publica nem aplica em claro. Consumers aceitam plaintext legado somente quando `RequireEncryptedPayloads` está desligado.
 - Coleção vazia ou nula é serializada como `[]`. Payload JSON `null` é tombstone de tópico compactado e não é publicado.
 
 ## Código e testes
@@ -43,7 +49,7 @@ O domínio recebe `IScopeReader<T>`. `IProjectionUpdater<T>` fica registrado ape
 
 Comentários apenas em contratos públicos, na ordenação por `Version`, na política de staleness e cooldown, na atomicidade e nos pontos de extensão (`CacheProviderRegistration<T>`, `DatabaseStoreRegistration<T>`, scripts e SQL).
 
-Testes xUnit em `tests/MB.ScopedDataSync.Tests`: ordenação e idempotência, builder com um cache e store de banco opcional, cooldown, restrição de acesso do domínio, geração da outbox e a decisão de offset do consumidor Kafka. SQL e Lua são o contrato dos passos atômicos que não sobem banco nem Redis no teste unitário. O teste do consumidor Kafka não abre broker.
+Testes xUnit em `tests/MB.ScopedDataSync.Tests`: ordenação e idempotência, builder com um cache e store de banco opcional, cooldown, restrição de acesso do domínio, geração da outbox, decisão de offset do consumidor Kafka e cifragem/decifragem nos dois modos. SQL e Lua são o contrato dos passos atômicos que não sobem banco nem Redis no teste unitário. O teste do consumidor Kafka não abre broker.
 
 `samples/MB.ScopedDataSync.InMemoryExample` mostra o producer e o consumer ligados por `OutboxKafkaMessage`, com outbox e cache em memória. `samples/MB.ScopedDataSync.ObservabilityLocal` sobe um host com `/metrics`, Prometheus e Grafana para o dashboard do pacote. `integration/MB.ScopedDataSync.Containers` executa o SQL e o Lua via Testcontainers e pula o teste quando `docker info` falha.
 

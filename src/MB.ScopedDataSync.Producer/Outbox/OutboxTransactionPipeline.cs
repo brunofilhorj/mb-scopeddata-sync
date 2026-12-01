@@ -22,6 +22,7 @@ internal static class OutboxTransactionPipeline
             throw new InvalidOperationException("The outbox version allocator returned a non-positive version.");
         }
 
+        var protectedPayload = newEvent.PayloadFactory?.Invoke(version);
         var published = new PublishedScopedEvent(
             newEvent.EventId,
             newEvent.EntityId,
@@ -29,8 +30,9 @@ internal static class OutboxTransactionPipeline
             newEvent.Scope,
             newEvent.Topic,
             version,
-            newEvent.PayloadJson,
-            newEvent.OccurredAtUtc);
+            protectedPayload?.PayloadJson ?? newEvent.PayloadJson,
+            newEvent.OccurredAtUtc,
+            protectedPayload?.ProtectionJson);
 
         await transaction.InsertAsync(published, cancellationToken).ConfigureAwait(false);
         return published;

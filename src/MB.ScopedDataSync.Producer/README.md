@@ -60,6 +60,12 @@ Um transporte que não seja Kafka implementa `IOutboxKafkaPublisher` e não cham
 
 `GetConnectionString("EntityOutbox")` é o PostgreSQL de `entity_scope_versions` e `outbox_events`, no formato do Npgsql. O consumidor da projeção usa `ConnectionStrings:EntitySync`, mesmo que o servidor coincida.
 
+### Criptografia opcional
+
+Instale `MB.ScopedDataSync.Encryption` e um provider (`MB.ScopedDataSync.Encryption.AwsKms` ou `MB.ScopedDataSync.Encryption.AzureKeyVault`) para cifrar o payload **antes** do insert da outbox. Sem configuração, o fluxo existente não muda. `PerEvent` chama o provider por publicação; `PerScope` reutiliza uma chave protegida estável e cacheia a chave em claro por processo/época após o primeiro unwrap. O relay publica o mesmo ciphertext sem acessar KMS.
+
+Veja [MB.ScopedDataSync.Encryption](../MB.ScopedDataSync.Encryption/README.md) para configuração, rotação, migração de eventos legados e fingerprint de auditoria. `EnsureSchemaOnStartup` adiciona a coluna `protection` em bases existentes.
+
 `AddScopedDataSyncKafkaProducer` lê `Kafka:BootstrapServers` e `Kafka:ClientId`, e produz com `Acks=All`. O callback `Configure` ajusta SASL ou SSL. `Acks` volta para `All` depois dele. O mapa `Kafka:Topics` é configuração do host: a chave é o escopo e o valor é o tópico. Cada `PublishAsync` recebe o tópico daquele escopo no terceiro argumento de `PublishEntityEventRequest`. O mesmo `AddScopedDataSyncProducer` e a mesma connection string servem todos os escopos. Uma publicação não se replica para vários tópicos: cada chamada incrementa a versão daquele escopo e gera uma linha de outbox. A chave da mensagem é `OutboxKafkaMessage.Key` (`entityId`). `cleanup.policy` e `retention.ms` configuram cada tópico no broker, fora deste arquivo.
 
 `EnsureSchemaOnStartup` cria `entity_scope_versions` e `outbox_events`. Há índice único `(entity_id, scope, version)` e índice parcial das linhas ainda não publicadas. Passe `false` quando a migração do serviço já criou as tabelas.

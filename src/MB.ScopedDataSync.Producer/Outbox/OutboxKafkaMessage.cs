@@ -32,12 +32,27 @@ public sealed record OutboxKafkaMessage(
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
+            writer.WriteString("eventId", published.EventId);
             writer.WriteString("entityId", published.EntityId);
             writer.WriteString("scope", published.Scope);
             writer.WriteNumber("version", published.Version);
             writer.WriteString("occurredAtUtc", published.OccurredAtUtc.ToUniversalTime());
+            if (published.ProtectionJson is not null)
+            {
+                using var protection = JsonDocument.Parse(published.ProtectionJson);
+                writer.WritePropertyName("protection");
+                protection.RootElement.WriteTo(writer);
+            }
+
             writer.WritePropertyName("payload");
-            payload.RootElement.WriteTo(writer);
+            if (published.ProtectionJson is not null)
+            {
+                writer.WriteStringValue(payload.RootElement.GetString());
+            }
+            else
+            {
+                payload.RootElement.WriteTo(writer);
+            }
             writer.WriteEndObject();
         }
 

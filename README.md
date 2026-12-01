@@ -66,6 +66,9 @@ Há no máximo um cache. O store PostgreSQL pode existir sozinho ou ao lado dess
 | `MB.ScopedDataSync.Observability` | Métricas e spans de apply, descarte, falha e staleness. O host exporta o `Meter` `MB.ScopedDataSync` para Prometheus ou OTLP | Exigido para o fluxo funcionar. Sem ele, a instrumentação é no-op |
 | `MB.ScopedDataSync.Producer` | Incrementar `Version` e gravar `outbox_events` na mesma transação | Aplicar projeção no serviço consumidor |
 | `MB.ScopedDataSync.Messaging.Kafka` | Assinar um tópico por escopo, ou publicar a outbox com `acks=all` | Trazer o fato por arquivo, job ou outro canal. Nesse caso o serviço chama `GetRequiredEventConsumerUpdater<T>()`. Um transporte que não seja Kafka implementa `IOutboxKafkaPublisher` e não chama `AddScopedDataSyncKafkaProducer` |
+| `MB.ScopedDataSync.Encryption` | Cifrar payload antes da outbox e decifrar antes do apply; AES-GCM com chaves por evento ou por escopo | Proteger cache e banco do consumer após a decifragem |
+| `MB.ScopedDataSync.Encryption.AwsKms` | Proteger data keys com AWS KMS | Obrigatório quando os escopos usam `KeyProvider = AwsKms` |
+| `MB.ScopedDataSync.Encryption.AzureKeyVault` | Proteger data keys com Azure Key Vault/Managed HSM | Obrigatório quando os escopos usam `KeyProvider = AzureKeyVault` |
 
 Há no máximo um cache e no máximo um store de banco. `UsePostgresStore` é a implementação PostgreSQL desse store e pode acompanhar o cache escolhido ou existir sozinho. A composição não empilha InMemory, Redis e banco.
 
@@ -85,6 +88,9 @@ src/MB.ScopedDataSync.Storage.Postgres
 src/MB.ScopedDataSync.Observability
 src/MB.ScopedDataSync.Producer
 src/MB.ScopedDataSync.Messaging.Kafka
+src/MB.ScopedDataSync.Encryption
+src/MB.ScopedDataSync.Encryption.AwsKms
+src/MB.ScopedDataSync.Encryption.AzureKeyVault
 tests/MB.ScopedDataSync.Tests
 samples/MB.ScopedDataSync.InMemoryExample
 samples/MB.ScopedDataSync.ObservabilityLocal
@@ -124,7 +130,10 @@ dotnet add package MB.ScopedDataSync.Storage.Postgres
 dotnet add package MB.ScopedDataSync.Observability
 dotnet add package MB.ScopedDataSync.Producer
 dotnet add package MB.ScopedDataSync.Messaging.Kafka
+dotnet add package MB.ScopedDataSync.Encryption
 ```
+
+Para AWS ou Azure, instale também o adapter correspondente. A criptografia é opt-in por escopo; o padrão sem configuração permanece compatível com payloads em claro. Com `PerScope`, cada processo faz unwrap da chave estável uma vez por época e a mantém em memória; `PerEvent` faz operações de chave a cada evento. O payload é cifrado antes da outbox. Veja [o guia do pacote de criptografia](./src/MB.ScopedDataSync.Encryption/README.md) para provisionamento, configuração, migração e auditoria por fingerprint.
 
 `Abstractions` aparece como dependência transitiva. O projeto consumidor compila contra `IScopeReader<T>` sem um `PackageReference` direto.
 
@@ -153,7 +162,7 @@ dotnet nuget push "./artifacts/*.nupkg" \
   --skip-duplicate
 ```
 
-`Directory.Build.props` deixa `GeneratePackageOnBuild` ligado, então um `dotnet build` ou `dotnet test` também grava o `.nupkg`. Com essa propriedade ativa, o alvo `Pack` do SDK não chama `Build`. O `dotnet pack` da documentação desliga a propriedade só naquele comando, compila `Release` e grava os oito pacotes de `src/` em `./artifacts`. `tests/`, `samples/` e `integration/` permanecem com `IsPackable=false`. `--skip-duplicate` ignora um `.nupkg` que o feed já tem e segue com os demais.
+`Directory.Build.props` deixa `GeneratePackageOnBuild` ligado, então um `dotnet build` ou `dotnet test` também grava o `.nupkg`. Com essa propriedade ativa, o alvo `Pack` do SDK não chama `Build`. O `dotnet pack` da documentação desliga a propriedade só naquele comando, compila `Release` e grava os onze pacotes de `src/` em `./artifacts`. `tests/`, `samples/` e `integration/` permanecem com `IsPackable=false`. `--skip-duplicate` ignora um `.nupkg` que o feed já tem e segue com os demais.
 
 A tag `v1.2.3` dispara `.github/workflows/release.yml`. O workflow testa, empacota com a versão da tag e publica. Antes da primeira tag, o repositório precisa da variable `NUGET_SOURCE_URL` (o `index.json` do feed) e do secret `NUGET_API_KEY`. Sem os dois, o job para na conferência e não envia pacote.
 
@@ -504,4 +513,4 @@ dotnet test MB.ScopedDataSync.slnx
 
 Os testes unitários em `tests/` cobrem ordenação e concorrência em memória, a recusa de dois caches, o cooldown, a ausência do updater no domínio e a alocação de versão com outbox. O SQL condicional e os scripts Lua continuam afirmados como contrato.
 
-`samples/MB.ScopedDataSync.InMemoryExample` é o host de exemplo: publica com `IEventOutbox` em memória, entrega `OutboxKafkaMessage` e o domínio lê por `IScopeReader<T>` com `UseInMemoryCache`. `integration/MB.ScopedDataSync.Containers` sobe PostgreSQL e Redis com Testcontainers quando `docker info` responde. Sem Docker esses testes são ignorados. No GitHub Actions, o job `ubuntu-latest` executa a solution inteira e o daemon do runner atende o Testcontainers.
+`samples/MB.ScopedDataSync.InMemoryExample` é o host de exemplo: publica com `IEventOutbox` em memória, entrega `OutboxKafkaMessage` e o domínio lê por `IScopeReader<T>` com `UseInMemoryCache`. `samples/MB.ScopedDataSync.ObservabilityLocal` mantém o workload plaintext `positions` e demonstra também o scope criptografado `positions-encrypted`, publicado em uma outbox em memória e decifrado antes do apply. Sua chave de wrapping efêmera serve apenas para execução local e não substitui AWS KMS ou Azure Key Vault em produção; a projeção/cache permanece em claro após a decifragem. `integration/MB.ScopedDataSync.Containers` sobe PostgreSQL e Redis com Testcontainers quando `docker info` responde. Sem Docker esses testes são ignorados. No GitHub Actions, o job `ubuntu-latest` executa a solution inteira e o daemon do runner atende o Testcontainers.

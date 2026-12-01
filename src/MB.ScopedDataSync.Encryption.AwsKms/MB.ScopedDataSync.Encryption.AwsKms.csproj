@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>AWS KMS data-key provider for MB.ScopedDataSync encryption.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MB.ScopedDataSync.Encryption\MB.ScopedDataSync.Encryption.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.KeyManagementService" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+</Project>

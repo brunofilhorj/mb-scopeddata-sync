@@ -10,6 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Caching.InMemory\MB.ScopedDataSync.Caching.InMemory.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Consumer\MB.ScopedDataSync.Consumer.csproj" />
+    <ProjectReference Include="..\..\src\MB.ScopedDataSync.Encryption\MB.ScopedDataSync.Encryption.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Observability\MB.ScopedDataSync.Observability.csproj" />
+    <ProjectReference Include="..\..\src\MB.ScopedDataSync.Producer\MB.ScopedDataSync.Producer.csproj" />
   </ItemGroup>
 </Project>
