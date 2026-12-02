@@ -13,6 +13,8 @@ public sealed class ScopedDataSyncBuilder<TPayload>
     private TimeProvider? _timeProvider;
     private CacheProviderRegistration<TPayload>? _cache;
     private DatabaseStoreRegistration<TPayload>? _database;
+    private Func<IServiceProvider, IMissingSnapshotRequester>? _missingSnapshotRequesterFactory;
+    private MissingSnapshotOptions? _missingSnapshotOptions;
     private readonly List<Action<IServiceCollection, ScopedDataSyncRegistrationContext>> _eventSources = [];
 
     public ScopedDataSyncBuilder<TPayload> WithScope(string scope)
@@ -33,6 +35,41 @@ public sealed class ScopedDataSyncBuilder<TPayload>
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
         _timeProvider = timeProvider;
+        return this;
+    }
+
+    /// <summary>
+    /// Ponto de extensão para transportar um pedido de snapshot quando a leitura está Missing.
+    /// </summary>
+    public ScopedDataSyncBuilder<TPayload> UseMissingSnapshotRequester(
+        Func<IServiceProvider, IMissingSnapshotRequester> createRequester,
+        Action<MissingSnapshotOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(createRequester);
+        if (_missingSnapshotRequesterFactory is not null)
+        {
+            throw new InvalidOperationException("A missing snapshot requester is already configured.");
+        }
+
+        var options = new MissingSnapshotOptions();
+        configure?.Invoke(options);
+        if (options.WaitTimeout <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException("Missing snapshot wait timeout must be greater than zero.");
+        }
+
+        if (options.WaitTimeout > TimeSpan.FromMilliseconds(uint.MaxValue - 1))
+        {
+            throw new InvalidOperationException("Missing snapshot wait timeout exceeds the supported timer duration.");
+        }
+
+        if (options.PollInterval <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException("Missing snapshot poll interval must be greater than zero.");
+        }
+
+        _missingSnapshotRequesterFactory = createRequester;
+        _missingSnapshotOptions = options;
         return this;
     }
 
@@ -121,6 +158,8 @@ public sealed class ScopedDataSyncBuilder<TPayload>
         var cacheRegistration = _cache;
         var databaseRegistration = _database;
         var timeProvider = _timeProvider;
+        var missingSnapshotRequesterFactory = _missingSnapshotRequesterFactory;
+        var missingSnapshotOptions = _missingSnapshotOptions;
 
         services.AddSingleton(serviceProvider =>
         {
@@ -129,6 +168,11 @@ public sealed class ScopedDataSyncBuilder<TPayload>
             var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
             var logger = loggerFactory?.CreateLogger($"MB.ScopedDataSync.Consumer.ProjectionCoordinator[{typeof(TPayload).Name}]")
                 ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+            var missingSnapshotRequester = missingSnapshotRequesterFactory?.Invoke(serviceProvider);
+            if (missingSnapshotRequesterFactory is not null && missingSnapshotRequester is null)
+            {
+                throw new InvalidOperationException("The missing snapshot requester factory returned null.");
+            }
 
             return new ProjectionCoordinator<TPayload>(
                 scope,
@@ -140,7 +184,9 @@ public sealed class ScopedDataSyncBuilder<TPayload>
                 serviceProvider.GetRequiredService<IScopedDataSyncErrorHandler>(),
                 serviceProvider.GetRequiredService<IScopedDataSyncInstrumentation>(),
                 timeProvider ?? serviceProvider.GetRequiredService<TimeProvider>(),
-                logger);
+                logger,
+                missingSnapshotRequester,
+                missingSnapshotOptions);
         });
 
         services.AddSingleton<IScopeReader<TPayload>>(serviceProvider =>

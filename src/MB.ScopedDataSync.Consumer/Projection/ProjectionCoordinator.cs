@@ -1,3 +1,4 @@
+using MB.ScopedDataSync.Consumer.DependencyInjection;
 using MB.ScopedDataSync.Consumer.Staleness;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,6 +25,8 @@ internal sealed class ProjectionCoordinator<TPayload>
     private readonly IScopedDataSyncInstrumentation _instrumentation;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly IMissingSnapshotRequester? _missingSnapshotRequester;
+    private readonly MissingSnapshotOptions? _missingSnapshotOptions;
 
     public ProjectionCoordinator(
         string scope,
@@ -35,7 +38,9 @@ internal sealed class ProjectionCoordinator<TPayload>
         IScopedDataSyncErrorHandler errors,
         IScopedDataSyncInstrumentation instrumentation,
         TimeProvider time,
-        ILogger logger)
+        ILogger logger,
+        IMissingSnapshotRequester? missingSnapshotRequester = null,
+        MissingSnapshotOptions? missingSnapshotOptions = null)
     {
         _scope = scope;
         _staleness = staleness;
@@ -47,6 +52,8 @@ internal sealed class ProjectionCoordinator<TPayload>
         _instrumentation = instrumentation;
         _time = time;
         _logger = logger;
+        _missingSnapshotRequester = missingSnapshotRequester;
+        _missingSnapshotOptions = missingSnapshotOptions;
     }
 
     public async Task<ReadResult<TPayload>> ReadAsync(string entityId, CancellationToken cancellationToken)
@@ -55,36 +62,10 @@ internal sealed class ProjectionCoordinator<TPayload>
         using var track = _instrumentation.Track("entity.projection.read", _scope);
         try
         {
-            var record = await ReadCacheAsync(entityId, cancellationToken).ConfigureAwait(false);
-
-            if ((record is null || !record.HasPayload) && _database is not null)
+            var record = await ReadProjectionAsync(entityId, cancellationToken).ConfigureAwait(false);
+            if (IsMissing(record) && _missingSnapshotRequester is not null && _missingSnapshotOptions is not null)
             {
-                var databaseRecord = await _database.GetAsync(entityId, cancellationToken).ConfigureAwait(false);
-                if (databaseRecord is not null)
-                {
-                    if (_cache is not null && databaseRecord.HasPayload && databaseRecord.Payload is not null && databaseRecord.UpdatedAtUtc is not null)
-                    {
-                        try
-                        {
-                            await _cache.TryApplyAsync(
-                                entityId,
-                                databaseRecord.Version,
-                                databaseRecord.Payload,
-                                databaseRecord.UpdatedAtUtc.Value,
-                                cancellationToken).ConfigureAwait(false);
-                        }
-                        catch (Exception exception) when (exception is not OperationCanceledException)
-                        {
-                            _logger.LogWarning(
-                                exception,
-                                "Projection {Scope} for {EntityId} was read from the database store and the cache backfill failed.",
-                                _scope,
-                                entityId);
-                        }
-                    }
-
-                    record = databaseRecord;
-                }
+                record = await RequestAndWaitForSnapshotAsync(entityId, cancellationToken).ConfigureAwait(false);
             }
 
             var now = _time.GetUtcNow();
@@ -105,6 +86,91 @@ internal sealed class ProjectionCoordinator<TPayload>
             throw;
         }
     }
+
+    private async Task<ProjectionRecord<TPayload>?> ReadProjectionAsync(
+        string entityId,
+        CancellationToken cancellationToken)
+    {
+        var record = await ReadCacheAsync(entityId, cancellationToken).ConfigureAwait(false);
+        if ((record is null || !record.HasPayload) && _database is not null)
+        {
+            var databaseRecord = await _database.GetAsync(entityId, cancellationToken).ConfigureAwait(false);
+            if (databaseRecord is not null)
+            {
+                if (_cache is not null
+                    && databaseRecord.HasPayload
+                    && databaseRecord.Payload is not null
+                    && databaseRecord.UpdatedAtUtc is not null)
+                {
+                    try
+                    {
+                        await _cache.TryApplyAsync(
+                            entityId,
+                            databaseRecord.Version,
+                            databaseRecord.Payload,
+                            databaseRecord.UpdatedAtUtc.Value,
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        _logger.LogWarning(
+                            exception,
+                            "Projection {Scope} for {EntityId} was read from the database store and the cache backfill failed.",
+                            _scope,
+                            entityId);
+                    }
+                }
+
+                record = databaseRecord;
+            }
+        }
+
+        return record;
+    }
+
+    private async Task<ProjectionRecord<TPayload>?> RequestAndWaitForSnapshotAsync(
+        string entityId,
+        CancellationToken cancellationToken)
+    {
+        var options = _missingSnapshotOptions!;
+        var startedAt = _time.GetTimestamp();
+        using var timeout = new CancellationTokenSource(options.WaitTimeout, _time);
+        using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            timeout.Token);
+        try
+        {
+            await _missingSnapshotRequester!.RequestAsync(
+                _scope,
+                entityId,
+                requestCancellation.Token).WaitAsync(requestCancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return await ReadProjectionAsync(entityId, cancellationToken).ConfigureAwait(false);
+        }
+
+        while (true)
+        {
+            var record = await ReadProjectionAsync(entityId, cancellationToken).ConfigureAwait(false);
+            if (!IsMissing(record))
+            {
+                return record;
+            }
+
+            var remaining = options.WaitTimeout - _time.GetElapsedTime(startedAt);
+            if (remaining <= TimeSpan.Zero)
+            {
+                return record;
+            }
+
+            var delay = remaining < options.PollInterval ? remaining : options.PollInterval;
+            await Task.Delay(delay, _time, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsMissing(ProjectionRecord<TPayload>? record)
+        => record is null || !record.HasPayload || record.UpdatedAtUtc is null;
 
     private async Task<ProjectionRecord<TPayload>?> ReadCacheAsync(string entityId, CancellationToken cancellationToken)
     {

@@ -72,6 +72,67 @@ services.AddScopedDataSync<EntityProfile>(sync =>
 
 Quando a criptografia opcional está ativa, o adapter decifra o payload antes de chamar `ApplyEventAsync`; o updater e os stores continuam recebendo o tipo original. `RequireEncryptedPayloads` controla a aceitação temporária de mensagens antigas em claro. Se o KMS/Key Vault estiver indisponível, a partição não confirma offset e tenta novamente. Veja o [guia de criptografia](../MB.ScopedDataSync.Encryption/README.md).
 
+## Snapshot inicial opcional
+
+Sem configuração extra, um miss no cache e no PostgreSQL continua retornando `Missing`. Para habilitar o bootstrap sob demanda, configure o consumer para publicar pedidos em um tópico separado:
+
+```csharp
+services.AddScopedDataSyncKafka(kafka =>
+{
+    kafka.BootstrapServers = configuration["Kafka:BootstrapServers"]!;
+    kafka.ClientId = "positions-api";
+    kafka.GroupId = "positions-api";
+    kafka.ConfigureConsumer = config =>
+    {
+        config.SecurityProtocol = SecurityProtocol.SaslSsl;
+        config.SaslUsername = configuration["Kafka:Username"];
+        config.SaslPassword = configuration["Kafka:Password"];
+    };
+    kafka.ConfigureSnapshotRequests = config =>
+    {
+        config.SecurityProtocol = SecurityProtocol.SaslSsl;
+        config.SaslUsername = configuration["Kafka:Username"];
+        config.SaslPassword = configuration["Kafka:Password"];
+    };
+});
+
+services.AddScopedDataSync<PositionSnapshot>(sync =>
+{
+    sync.WithScope("positions");
+    sync.FromKafkaTopic("entity.positions");
+    sync.RequestSnapshotOnMissing(
+        "entity.positions.snapshot-requests",
+        options =>
+        {
+            options.WaitTimeout = TimeSpan.FromSeconds(2);
+            options.PollInterval = TimeSpan.FromMilliseconds(100);
+        });
+    sync.UsePostgresStore(...);
+});
+```
+
+O produtor registra o mesmo tópico de pedidos junto da fonte que sabe montar o snapshot:
+
+```csharp
+services.AddScopedDataSyncKafkaSnapshotSource<
+    IReadOnlyList<PositionSnapshot>,
+    PositionSnapshotSource>(
+        scope: "positions",
+        eventTopic: "entity.positions",
+        requestTopic: "entity.positions.snapshot-requests");
+
+services.AddScopedDataSyncKafka(kafka =>
+{
+    kafka.BootstrapServers = configuration["Kafka:BootstrapServers"]!;
+    kafka.ClientId = "positions-snapshot-source";
+    kafka.GroupId = "positions-snapshot-source";
+});
+```
+
+O host produtor também registra `AddScopedDataSyncProducer`, `AddScopedDataSyncKafkaProducer` e `AddScopedDataSyncOutboxRelay`. Implemente `IScopedDataSyncSnapshotSource<TPayload>.LoadAsync` para buscar o estado atual; retorne `null` se a entidade não existir ou `ScopedDataSyncSnapshot<TPayload>` com payload e horário de origem. O handler publica esse payload no tópico normal por `IScopedEventPublisher`, que atribui a versão e grava a outbox atomicamente. Configure `ConfigureConsumer` para autenticar o worker que lê os pedidos e `ConfigureSnapshotRequests` no serviço leitor para autenticar o produtor de pedidos. Exemplo da fonte no README do [Producer](../MB.ScopedDataSync.Producer/README.md).
+
+O consumer espera até `WaitTimeout` (2 segundos por padrão) e relê cache/banco após a aplicação do evento. Se a fonte não encontrar a entidade ou o evento não chegar no prazo, o resultado continua `Missing`. Falha ao publicar o pedido é propagada por `ReadAsync`; falha ao consultar a fonte ou publicar o evento mantém o pedido sem commit para retry. Use um `GroupId` estável e dedicado para o worker que consome pedidos no produtor e crie o tópico de pedidos com `cleanup.policy=delete` e retenção adequada; a chave do pedido é `entityId`.
+
 ## Produtor
 
 O serviço de negócio chama `IScopedEventPublisher.PublishAsync`. Este pacote só entra no envio: registra o cliente e deixa o relay do `Producer` publicar.

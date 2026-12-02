@@ -1,5 +1,6 @@
 using MB.ScopedDataSync.Messaging.Kafka.Dispatch;
 using MB.ScopedDataSync.Messaging.Kafka.Hosting;
+using MB.ScopedDataSync.Messaging.Kafka.Publishing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -37,6 +38,8 @@ public static class ScopedDataSyncKafkaExtensions
         }
 
         services.AddSingleton<IKafkaConsumerMarker>(new KafkaConsumerMarker(options));
+        services.AddSingleton<IKafkaSnapshotRequestPublisher>(
+            _ => new KafkaSnapshotRequestPublisher(options));
         services.TryAddSingleton<IScopedDataSyncErrorHandler>(NullScopedDataSyncErrorHandler.Instance);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IKafkaConsumerLoop>(serviceProvider => new ConfluentKafkaConsumerLoop(
