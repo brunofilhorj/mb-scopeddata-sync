@@ -121,6 +121,28 @@ public sealed class PortfolioService(IScopeReader<PositionSnapshot> reader)
 }
 ```
 
+### Snapshot inicial opcional
+
+Por padrão, ausência no cache e no banco continua retornando `Data = null` e `Freshness.Status = Missing`. Quando o pacote Kafka está instalado, `RequestSnapshotOnMissing` habilita um pedido ao produtor. O reader aguarda até `WaitTimeout` pelo evento aplicado e então relê a projeção; se não houver snapshot nesse período, devolve `Missing`. Os padrões são 2 segundos de espera e consultas ao store a cada 100 ms. Falha ao publicar o pedido é propagada por `ReadAsync`.
+
+```csharp
+services.AddScopedDataSync<PositionSnapshot>(sync =>
+{
+    sync.WithScope("positions");
+    sync.FromKafkaTopic("entity.positions");
+    sync.RequestSnapshotOnMissing(
+        "entity.positions.snapshot-requests",
+        options =>
+        {
+            options.WaitTimeout = TimeSpan.FromSeconds(2);
+            options.PollInterval = TimeSpan.FromMilliseconds(100);
+        });
+    sync.UsePostgresStore(...);
+});
+```
+
+O produtor consome o tópico de pedidos, busca o snapshot atual na fonte de verdade e o publica como evento versionado pela outbox. A versão continua sendo atribuída pelo Producer; veja o exemplo completo no [README de Messaging.Kafka](../MB.ScopedDataSync.Messaging.Kafka/README.md). Sem `RequestSnapshotOnMissing`, o fluxo de `Missing` não muda.
+
 ## Falha contida
 
 `IScopedDataSyncErrorHandler` é opcional. Registre antes de `AddScopedDataSync`. Sem essa linha, a lib loga e segue.

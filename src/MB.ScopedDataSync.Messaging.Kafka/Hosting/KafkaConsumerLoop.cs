@@ -30,14 +30,13 @@ internal sealed class ConfluentKafkaConsumerLoop(ILogger logger, IScopedDataSync
         Func<string, string?, CancellationToken, Task<KafkaCommitDecision>> dispatch,
         CancellationToken cancellationToken)
     {
-        var config = new ConsumerConfig
-        {
-            BootstrapServers = options.BootstrapServers,
-            ClientId = options.ClientId,
-            GroupId = options.GroupId,
-            EnableAutoCommit = false,
-            AutoOffsetReset = AutoOffsetReset.Earliest
-        };
+        var config = new ConsumerConfig();
+        options.ConfigureConsumer?.Invoke(config);
+        config.BootstrapServers = options.BootstrapServers;
+        config.ClientId = options.ClientId;
+        config.GroupId = options.GroupId;
+        config.EnableAutoCommit = false;
+        config.AutoOffsetReset = AutoOffsetReset.Earliest;
 
         using var consumer = new ConsumerBuilder<string, string>(config).Build();
         consumer.Subscribe(topics);

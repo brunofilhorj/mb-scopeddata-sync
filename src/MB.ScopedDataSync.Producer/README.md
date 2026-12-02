@@ -107,6 +107,54 @@ Lista vazia, lista nula e remoção do último item serializam `[]`. Um objeto d
 
 O consumidor aplica com `incoming.Version > current.Version`. Reentrega da mesma versão é descarte idempotente. Staleness e cooldown ficam no `Consumer`. O store de banco do consumidor, quando configurado, usa o upsert condicional do `Storage.Postgres` e não esta tabela de versões.
 
+## Snapshot inicial sob demanda
+
+Para atender consumidores que habilitaram `RequestSnapshotOnMissing`, o serviço produtor registra uma fonte que monta o snapshot atual. O adapter Kafka recebe o pedido e publica o resultado no tópico normal do escopo por `IScopedEventPublisher`; a versão é alocada e a outbox gravada pela mesma transação usada nas demais publicações.
+
+```csharp
+services.AddScopedDataSyncKafkaSnapshotSource<
+    IReadOnlyList<PositionSnapshot>,
+    PositionSnapshotSource>(
+        scope: "positions",
+        eventTopic: "entity.positions",
+        requestTopic: "entity.positions.snapshot-requests");
+
+services.AddScopedDataSyncKafka(kafka =>
+{
+    kafka.BootstrapServers = configuration["Kafka:BootstrapServers"]!;
+    kafka.ClientId = "positions-snapshot-source";
+    kafka.GroupId = "positions-snapshot-source";
+    kafka.ConfigureConsumer = config =>
+    {
+        config.SecurityProtocol = SecurityProtocol.SaslSsl;
+        config.SaslUsername = configuration["Kafka:Username"];
+        config.SaslPassword = configuration["Kafka:Password"];
+    };
+});
+```
+
+O `GroupId` deve ser dedicado ao worker que consome pedidos. O serviço que responde também precisa de `AddScopedDataSyncProducer`, `AddScopedDataSyncKafkaProducer` e `AddScopedDataSyncOutboxRelay`, como na seção de instalação.
+
+```csharp
+public sealed class PositionSnapshotSource(IPositionsRepository positions)
+    : IScopedDataSyncSnapshotSource<IReadOnlyList<PositionSnapshot>>
+{
+    public async Task<ScopedDataSyncSnapshot<IReadOnlyList<PositionSnapshot>>?> LoadAsync(
+        string entityId,
+        CancellationToken cancellationToken)
+    {
+        var current = await positions.GetCurrentAsync(entityId, cancellationToken);
+        return current is null
+            ? null
+            : new ScopedDataSyncSnapshot<IReadOnlyList<PositionSnapshot>>(
+                current.Positions,
+                current.UpdatedAtUtc);
+    }
+}
+```
+
+`LoadAsync` retorna `null` quando a entidade não existe; nesse caso, o pedido é confirmado e o reader termina o prazo como `Missing`. Uma coleção vazia é um snapshot válido e deve ser retornada como `[]`, não como `null`. A fonte não escolhe `Version`: ela é atribuída pelo publisher monotônico. O `OccurredAtUtc` opcional deve refletir quando o snapshot foi produzido, para que a política de staleness continue correta. Como Kafka pode reentregar o pedido, a fonte deve ser somente de leitura e segura para retry; uma reentrega pode publicar novamente o snapshot como uma versão posterior.
+
 ## Tópico por escopo
 
 Crie um tópico por escopo (`entity.positions`, `entity.profile`). Produza com a chave `OutboxKafkaMessage.Key`, que é o `entityId`, para preservar a ordem na partição.

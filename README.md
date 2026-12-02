@@ -54,6 +54,34 @@ flowchart TB
 
 Há no máximo um cache. O store PostgreSQL pode existir sozinho ou ao lado desse cache. Sem banco, a cerca de `Version` fica no cache. Com banco, o upsert condicional decide o apply e o cache só é atualizado depois. Leitura com payload no cache não consulta o banco. `IStaleAlertSink` entra na leitura quando a idade do payload passa de `StaleAfter` e o cooldown da chave `scope:entityId` permite. `IScopedDataSyncErrorHandler` é opcional e só é chamado quando a lib contém a falha. Sem registro, a lib loga e segue.
 
+## Snapshot inicial sob demanda (opcional)
+
+Sem opt-in, a leitura sem payload no cache e no PostgreSQL continua retornando `Missing`. Com Kafka, o escopo pode solicitar um snapshot ao produtor e esperar por um prazo limitado pela aplicação do evento:
+
+```csharp
+sync.FromKafkaTopic("entity.positions");
+sync.RequestSnapshotOnMissing(
+    "entity.positions.snapshot-requests",
+    options =>
+    {
+        options.WaitTimeout = TimeSpan.FromSeconds(2);
+        options.PollInterval = TimeSpan.FromMilliseconds(100);
+    });
+```
+
+No producer, registre uma fonte para montar o estado atual. O handler publica o snapshot no tópico normal por `IScopedEventPublisher`, que atribui a `Version` e grava a outbox atomicamente:
+
+```csharp
+services.AddScopedDataSyncKafkaSnapshotSource<
+    IReadOnlyList<PositionSnapshot>,
+    PositionSnapshotSource>(
+        scope: "positions",
+        eventTopic: "entity.positions",
+        requestTopic: "entity.positions.snapshot-requests");
+```
+
+`PositionSnapshotSource` implementa `IScopedDataSyncSnapshotSource<IReadOnlyList<PositionSnapshot>>`: retorna `null` se a entidade não existe ou `ScopedDataSyncSnapshot` com o payload e `OccurredAtUtc`. Uma coleção vazia é um snapshot válido (`[]`). Se o pedido não resultar em evento dentro do prazo, a leitura continua como `Missing`. Veja as instruções completas e a implementação de exemplo em [Messaging.Kafka](./src/MB.ScopedDataSync.Messaging.Kafka/README.md) e [Producer](./src/MB.ScopedDataSync.Producer/README.md).
+
 ## Pacotes
 
 | Pacote | Quando usar | Quando não usar |
@@ -65,7 +93,7 @@ Há no máximo um cache. O store PostgreSQL pode existir sozinho ou ao lado dess
 | `MB.ScopedDataSync.Storage.Postgres` | Store PostgreSQL da projeção no consumidor, sozinho ou ao lado de um cache | Alocar `Version` de negócio. Isso é responsabilidade do `Producer` |
 | `MB.ScopedDataSync.Observability` | Métricas e spans de apply, descarte, falha e staleness. O host exporta o `Meter` `MB.ScopedDataSync` para Prometheus ou OTLP | Exigido para o fluxo funcionar. Sem ele, a instrumentação é no-op |
 | `MB.ScopedDataSync.Producer` | Incrementar `Version` e gravar `outbox_events` na mesma transação | Aplicar projeção no serviço consumidor |
-| `MB.ScopedDataSync.Messaging.Kafka` | Assinar um tópico por escopo, ou publicar a outbox com `acks=all` | Trazer o fato por arquivo, job ou outro canal. Nesse caso o serviço chama `GetRequiredEventConsumerUpdater<T>()`. Um transporte que não seja Kafka implementa `IOutboxKafkaPublisher` e não chama `AddScopedDataSyncKafkaProducer` |
+| `MB.ScopedDataSync.Messaging.Kafka` | Assinar um tópico por escopo, publicar a outbox com `acks=all` e, opcionalmente, solicitar snapshot inicial ao produtor | Trazer o fato por arquivo, job ou outro canal. Nesse caso o serviço chama `GetRequiredEventConsumerUpdater<T>()`. Um transporte que não seja Kafka implementa `IOutboxKafkaPublisher` e não chama `AddScopedDataSyncKafkaProducer` |
 | `MB.ScopedDataSync.Encryption` | Cifrar payload antes da outbox e decifrar antes do apply; AES-GCM com chaves por evento ou por escopo | Proteger cache e banco do consumer após a decifragem |
 | `MB.ScopedDataSync.Encryption.AwsKms` | Proteger data keys com AWS KMS | Obrigatório quando os escopos usam `KeyProvider = AwsKms` |
 | `MB.ScopedDataSync.Encryption.AzureKeyVault` | Proteger data keys com Azure Key Vault/Managed HSM | Obrigatório quando os escopos usam `KeyProvider = AzureKeyVault` |
@@ -511,6 +539,6 @@ O cliente de `AddScopedDataSyncKafkaProducer` usa `acks=all` e a chave `OutboxKa
 dotnet test MB.ScopedDataSync.slnx
 ```
 
-Os testes unitários em `tests/` cobrem ordenação e concorrência em memória, a recusa de dois caches, o cooldown, a ausência do updater no domínio e a alocação de versão com outbox. O SQL condicional e os scripts Lua continuam afirmados como contrato.
+Os testes unitários em `tests/` cobrem ordenação e concorrência em memória, a recusa de dois caches, o cooldown, a ausência do updater no domínio, o snapshot opcional no `Missing` e a alocação de versão com outbox. O SQL condicional e os scripts Lua continuam afirmados como contrato.
 
 `samples/MB.ScopedDataSync.InMemoryExample` é o host de exemplo: publica com `IEventOutbox` em memória, entrega `OutboxKafkaMessage` e o domínio lê por `IScopeReader<T>` com `UseInMemoryCache`. `samples/MB.ScopedDataSync.ObservabilityLocal` mantém o workload plaintext `positions` e demonstra também o scope criptografado `positions-encrypted`, publicado em uma outbox em memória e decifrado antes do apply. Sua chave de wrapping efêmera serve apenas para execução local e não substitui AWS KMS ou Azure Key Vault em produção; a projeção/cache permanece em claro após a decifragem. `integration/MB.ScopedDataSync.Containers` sobe PostgreSQL e Redis com Testcontainers quando `docker info` responde. Sem Docker esses testes são ignorados. No GitHub Actions, o job `ubuntu-latest` executa a solution inteira e o daemon do runner atende o Testcontainers.
