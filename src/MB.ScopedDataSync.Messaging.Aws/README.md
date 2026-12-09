@@ -137,6 +137,15 @@ O host produtor também registra `AddScopedDataSyncProducer`, `AddScopedDataSync
 
 O consumidor espera até `WaitTimeout` (2 segundos por padrão) e relê cache ou banco. Se a fonte não encontrar a entidade ou o evento não chegar no prazo, o resultado continua `Missing`. Falha ao publicar o pedido sai em `ReadAsync`. Falha ao consultar a fonte ou publicar o evento deixa a mensagem na fila. A fonte deve ser só de leitura: uma reentrega pode publicar o snapshot de novo, com outra versão.
 
+`samples/MB.ScopedDataSync.AwsLocal` exercita esse fluxo ponta a ponta com LocalStack e Postgres: outbox → SNS → SQS → cache, mais `RequestSnapshotOnMissing` contra uma fonte em memória.
+
+```bash
+docker compose -f samples/MB.ScopedDataSync.AwsLocal/docker-compose.yml up -d
+dotnet run --project samples/MB.ScopedDataSync.AwsLocal
+```
+
+Os logs alternam o caminho de snapshot (`inv-seeded`), a publicação ao vivo (`inv-live`) e a entidade ausente (`inv-unknown`), que permanece `Missing`. Pare o compose com `docker compose -f samples/MB.ScopedDataSync.AwsLocal/docker-compose.yml down`.
+
 ## Produtor
 
 O serviço de negócio chama `IScopedEventPublisher.PublishAsync` com o ARN do tópico no lugar do nome Kafka. Este pacote só entra no envio.

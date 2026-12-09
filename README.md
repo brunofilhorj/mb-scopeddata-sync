@@ -124,6 +124,7 @@ src/MB.ScopedDataSync.Encryption.AzureKeyVault
 tests/MB.ScopedDataSync.Tests
 samples/MB.ScopedDataSync.InMemoryExample
 samples/MB.ScopedDataSync.ObservabilityLocal
+samples/MB.ScopedDataSync.AwsLocal
 integration/MB.ScopedDataSync.Containers
 ```
 
@@ -543,4 +544,4 @@ dotnet test MB.ScopedDataSync.slnx
 
 Os testes unitários em `tests/` cobrem ordenação e concorrência em memória, a recusa de dois caches, o cooldown, a ausência do updater no domínio, o snapshot opcional no `Missing` e a alocação de versão com outbox. O SQL condicional e os scripts Lua continuam afirmados como contrato.
 
-`samples/MB.ScopedDataSync.InMemoryExample` é o host de exemplo: publica com `IEventOutbox` em memória, entrega `OutboxKafkaMessage` e o domínio lê por `IScopeReader<T>` com `UseInMemoryCache`. `samples/MB.ScopedDataSync.ObservabilityLocal` mantém o workload plaintext `positions` e demonstra também o scope criptografado `positions-encrypted`, publicado em uma outbox em memória e decifrado antes do apply. Sua chave de wrapping efêmera serve apenas para execução local e não substitui AWS KMS ou Azure Key Vault em produção; a projeção/cache permanece em claro após a decifragem. `integration/MB.ScopedDataSync.Containers` sobe PostgreSQL e Redis com Testcontainers quando `docker info` responde. Sem Docker esses testes são ignorados. No GitHub Actions, o job `ubuntu-latest` executa a solution inteira e o daemon do runner atende o Testcontainers.
+`samples/MB.ScopedDataSync.InMemoryExample` é o host de exemplo: publica com `IEventOutbox` em memória, entrega `OutboxKafkaMessage` e o domínio lê por `IScopeReader<T>` com `UseInMemoryCache`. `samples/MB.ScopedDataSync.ObservabilityLocal` mantém o workload plaintext `positions` e demonstra também o scope criptografado `positions-encrypted`, publicado em uma outbox em memória e decifrado antes do apply. Sua chave de wrapping efêmera serve apenas para execução local e não substitui AWS KMS ou Azure Key Vault em produção; a projeção/cache permanece em claro após a decifragem. `samples/MB.ScopedDataSync.AwsLocal` sobe LocalStack (SNS/SQS) e Postgres para o fluxo completo do adaptador AWS, inclusive `RequestSnapshotOnMissing`. `integration/MB.ScopedDataSync.Containers` sobe PostgreSQL e Redis com Testcontainers quando `docker info` responde. Sem Docker esses testes são ignorados. No GitHub Actions, o job `ubuntu-latest` executa a solution inteira e o daemon do runner atende o Testcontainers.

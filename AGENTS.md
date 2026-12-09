@@ -55,6 +55,6 @@ Comentários apenas em contratos públicos, na ordenação por `Version`, na pol
 
 Testes xUnit em `tests/MB.ScopedDataSync.Tests`: ordenação e idempotência, builder com um cache e store de banco opcional, cooldown, snapshot opcional no `Missing`, geração da outbox, decisão de offset do consumidor Kafka, delete ou retry do consumidor SQS e cifragem/decifragem nos dois modos. SQL e Lua são o contrato dos passos atômicos que não sobem banco nem Redis no teste unitário. Os testes Kafka não abrem broker. Os testes SNS e SQS não abrem a AWS.
 
-`samples/MB.ScopedDataSync.InMemoryExample` mostra o producer e o consumer ligados por `OutboxKafkaMessage`, com outbox e cache em memória. `samples/MB.ScopedDataSync.ObservabilityLocal` sobe um host com `/metrics`, Prometheus e Grafana para o dashboard do pacote. `integration/MB.ScopedDataSync.Containers` executa o SQL e o Lua via Testcontainers e pula o teste quando `docker info` falha.
+`samples/MB.ScopedDataSync.InMemoryExample` mostra o producer e o consumer ligados por `OutboxKafkaMessage`, com outbox e cache em memória. `samples/MB.ScopedDataSync.ObservabilityLocal` sobe um host com `/metrics`, Prometheus e Grafana para o dashboard do pacote. `samples/MB.ScopedDataSync.AwsLocal` sobe LocalStack (SNS/SQS) e Postgres, publica pela outbox no SNS, consome pela fila SQS e exercita `RequestSnapshotOnMissing`. `integration/MB.ScopedDataSync.Containers` executa o SQL e o Lua via Testcontainers e pula o teste quando `docker info` falha.
 
 `dotnet test MB.ScopedDataSync.slnx` é a verificação mínima antes de empacotar.

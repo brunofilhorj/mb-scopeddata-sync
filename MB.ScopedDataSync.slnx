@@ -19,6 +19,7 @@
   <Folder Name="/samples/">
     <Project Path="samples/MB.ScopedDataSync.InMemoryExample/MB.ScopedDataSync.InMemoryExample.csproj" />
     <Project Path="samples/MB.ScopedDataSync.ObservabilityLocal/MB.ScopedDataSync.ObservabilityLocal.csproj" />
+    <Project Path="samples/MB.ScopedDataSync.AwsLocal/MB.ScopedDataSync.AwsLocal.csproj" />
   </Folder>
   <Folder Name="/integration/">
     <Project Path="integration/MB.ScopedDataSync.Containers/MB.ScopedDataSync.Containers.csproj" />

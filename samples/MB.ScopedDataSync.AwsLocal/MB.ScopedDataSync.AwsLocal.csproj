@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.SimpleNotificationService" />
+    <PackageReference Include="AWSSDK.SQS" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MB.ScopedDataSync.Caching.InMemory\MB.ScopedDataSync.Caching.InMemory.csproj" />
+    <ProjectReference Include="..\..\src\MB.ScopedDataSync.Messaging.Aws\MB.ScopedDataSync.Messaging.Aws.csproj" />
+  </ItemGroup>
+</Project>

@@ -12,7 +12,8 @@ internal sealed class AmazonSnsPublishClient(IAmazonSimpleNotificationService sn
             TopicArn = message.TopicArn,
             Message = message.Body,
             MessageGroupId = message.MessageGroupId,
-            MessageDeduplicationId = message.MessageDeduplicationId
+            MessageDeduplicationId = message.MessageDeduplicationId,
+            MessageAttributes = new Dictionary<string, MessageAttributeValue>(StringComparer.Ordinal)
         };
         foreach (var attribute in message.Attributes)
         {
