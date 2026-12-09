@@ -80,7 +80,7 @@ services.AddScopedDataSyncKafkaSnapshotSource<
         requestTopic: "entity.positions.snapshot-requests");
 ```
 
-`PositionSnapshotSource` implementa `IScopedDataSyncSnapshotSource<IReadOnlyList<PositionSnapshot>>`: retorna `null` se a entidade não existe ou `ScopedDataSyncSnapshot` com o payload e `OccurredAtUtc`. Uma coleção vazia é um snapshot válido (`[]`). Se o pedido não resultar em evento dentro do prazo, a leitura continua como `Missing`. Veja as instruções completas e a implementação de exemplo em [Messaging.Kafka](./src/MB.ScopedDataSync.Messaging.Kafka/README.md) e [Producer](./src/MB.ScopedDataSync.Producer/README.md).
+`PositionSnapshotSource` implementa `IScopedDataSyncSnapshotSource<IReadOnlyList<PositionSnapshot>>`: retorna `null` se a entidade não existe ou `ScopedDataSyncSnapshot` com o payload e `OccurredAtUtc`. Uma coleção vazia é um snapshot válido (`[]`). Se o pedido não resultar em evento dentro do prazo, a leitura continua como `Missing`. O mesmo opt-in existe para SNS e SQS. Veja as instruções completas e a implementação de exemplo em [Messaging.Kafka](./src/MB.ScopedDataSync.Messaging.Kafka/README.md), [Messaging.Aws](./src/MB.ScopedDataSync.Messaging.Aws/README.md) e [Producer](./src/MB.ScopedDataSync.Producer/README.md).
 
 ## Pacotes
 
@@ -93,7 +93,8 @@ services.AddScopedDataSyncKafkaSnapshotSource<
 | `MB.ScopedDataSync.Storage.Postgres` | Store PostgreSQL da projeção no consumidor, sozinho ou ao lado de um cache | Alocar `Version` de negócio. Isso é responsabilidade do `Producer` |
 | `MB.ScopedDataSync.Observability` | Métricas e spans de apply, descarte, falha e staleness. O host exporta o `Meter` `MB.ScopedDataSync` para Prometheus ou OTLP | Exigido para o fluxo funcionar. Sem ele, a instrumentação é no-op |
 | `MB.ScopedDataSync.Producer` | Incrementar `Version` e gravar `outbox_events` na mesma transação | Aplicar projeção no serviço consumidor |
-| `MB.ScopedDataSync.Messaging.Kafka` | Assinar um tópico por escopo, publicar a outbox com `acks=all` e, opcionalmente, solicitar snapshot inicial ao produtor | Trazer o fato por arquivo, job ou outro canal. Nesse caso o serviço chama `GetRequiredEventConsumerUpdater<T>()`. Um transporte que não seja Kafka implementa `IOutboxKafkaPublisher` e não chama `AddScopedDataSyncKafkaProducer` |
+| `MB.ScopedDataSync.Messaging.Kafka` | Assinar um tópico por escopo, publicar a outbox com `acks=all` e, opcionalmente, solicitar snapshot inicial ao produtor | Trazer o fato por arquivo, job ou outro canal. Nesse caso o serviço chama `GetRequiredEventConsumerUpdater<T>()`. SNS e SQS ficam em `MB.ScopedDataSync.Messaging.Aws` e não se registram junto deste produtor |
+| `MB.ScopedDataSync.Messaging.Aws` | Publicar a outbox no tópico SNS, ler a fila SQS assinante e, opcionalmente, solicitar snapshot inicial | Transporte que não seja SNS. O produtor não escolhe a fila. Sem log compactado: serviço novo ou parado além da retenção usa `RequestSnapshotOnMissing` |
 | `MB.ScopedDataSync.Encryption` | Cifrar payload antes da outbox e decifrar antes do apply; AES-GCM com chaves por evento ou por escopo | Proteger cache e banco do consumer após a decifragem |
 | `MB.ScopedDataSync.Encryption.AwsKms` | Proteger data keys com AWS KMS | Obrigatório quando os escopos usam `KeyProvider = AwsKms` |
 | `MB.ScopedDataSync.Encryption.AzureKeyVault` | Proteger data keys com Azure Key Vault/Managed HSM | Obrigatório quando os escopos usam `KeyProvider = AzureKeyVault` |
@@ -116,6 +117,7 @@ src/MB.ScopedDataSync.Storage.Postgres
 src/MB.ScopedDataSync.Observability
 src/MB.ScopedDataSync.Producer
 src/MB.ScopedDataSync.Messaging.Kafka
+src/MB.ScopedDataSync.Messaging.Aws
 src/MB.ScopedDataSync.Encryption
 src/MB.ScopedDataSync.Encryption.AwsKms
 src/MB.ScopedDataSync.Encryption.AzureKeyVault

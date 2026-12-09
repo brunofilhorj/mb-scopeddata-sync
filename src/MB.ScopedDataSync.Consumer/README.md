@@ -69,7 +69,7 @@ await updater.ApplyEventAsync(
 
 ## Kafka, Redis e a leitura da aplicação
 
-Este pacote não abre cliente Kafka. Quem quiser o broker instala `MB.ScopedDataSync.Messaging.Kafka` e registra `FromKafkaTopic` junto do escopo. `AddScopedDataSyncKafka` sobe o hosted service, aplica o evento e grava o cache ou o banco configurados aqui. Sem esse pacote, um arquivo ou um job chama `GetRequiredEventConsumerUpdater<T>()` por conta própria.
+Este pacote não abre cliente de mensagem. Quem quiser Kafka instala `MB.ScopedDataSync.Messaging.Kafka` e registra `FromKafkaTopic` junto do escopo. Quem quiser SNS e SQS instala `MB.ScopedDataSync.Messaging.Aws` e registra `FromSqsQueue`. `AddScopedDataSyncKafka` ou `AddScopedDataSyncSqs` sobe o hosted service, aplica o evento e grava o cache ou o banco configurados aqui. Sem um desses pacotes, um arquivo ou um job chama `GetRequiredEventConsumerUpdater<T>()` por conta própria.
 
 O domínio só chama `IScopeReader<T>`. Payload ainda no cache volta do cache e não consulta o banco. Sem evento ainda, `Data` vem nulo e `Freshness.Status` é `Missing`.
 
@@ -123,7 +123,7 @@ public sealed class PortfolioService(IScopeReader<PositionSnapshot> reader)
 
 ### Snapshot inicial opcional
 
-Por padrão, ausência no cache e no banco continua retornando `Data = null` e `Freshness.Status = Missing`. Quando o pacote Kafka está instalado, `RequestSnapshotOnMissing` habilita um pedido ao produtor. O reader aguarda até `WaitTimeout` pelo evento aplicado e então relê a projeção; se não houver snapshot nesse período, devolve `Missing`. Os padrões são 2 segundos de espera e consultas ao store a cada 100 ms. Falha ao publicar o pedido é propagada por `ReadAsync`.
+Por padrão, ausência no cache e no banco continua retornando `Data = null` e `Freshness.Status = Missing`. Quando o pacote Kafka ou o pacote AWS está instalado, `RequestSnapshotOnMissing` habilita um pedido ao produtor. O reader aguarda até `WaitTimeout` pelo evento aplicado e então relê a projeção; se não houver snapshot nesse período, devolve `Missing`. Os padrões são 2 segundos de espera e consultas ao store a cada 100 ms. Falha ao publicar o pedido é propagada por `ReadAsync`.
 
 ```csharp
 services.AddScopedDataSync<PositionSnapshot>(sync =>
@@ -141,7 +141,7 @@ services.AddScopedDataSync<PositionSnapshot>(sync =>
 });
 ```
 
-O produtor consome o tópico de pedidos, busca o snapshot atual na fonte de verdade e o publica como evento versionado pela outbox. A versão continua sendo atribuída pelo Producer; veja o exemplo completo no [README de Messaging.Kafka](../MB.ScopedDataSync.Messaging.Kafka/README.md). Sem `RequestSnapshotOnMissing`, o fluxo de `Missing` não muda.
+O produtor consome o canal de pedidos, busca o snapshot atual na fonte de verdade e o publica como evento versionado pela outbox. A versão continua sendo atribuída pelo Producer. O exemplo Kafka está no [README de Messaging.Kafka](../MB.ScopedDataSync.Messaging.Kafka/README.md); o exemplo SNS está no [README de Messaging.Aws](../MB.ScopedDataSync.Messaging.Aws/README.md). Sem `RequestSnapshotOnMissing`, o fluxo de `Missing` não muda.
 
 ## Falha contida
 
@@ -151,7 +151,7 @@ Falha do store principal em `ReadAsync`, `ApplyEventAsync` e `RecordSyncFailureA
 
 Com cache e banco, falha de leitura do cache chega como `CacheDegraded` e `ReadAsync` devolve o que está no banco. Falha do sink de staleness chega como `StaleAlertFailed` e a leitura devolve o payload. Uma exceção do handler é logada e não derruba a operação. O handler não troca o resultado da leitura.
 
-`KafkaMessageRetrying` e `KafkaConsumerFaulted` aparecem quando o pacote `MB.ScopedDataSync.Messaging.Kafka` está no host. O offset e o loop estão no README desse pacote. `OutboxRelayFaulted` aparece no serviço que publica, quando `AddScopedDataSyncOutboxRelay` está no host.
+`KafkaMessageRetrying` e `KafkaConsumerFaulted` aparecem quando o pacote `MB.ScopedDataSync.Messaging.Kafka` está no host. `SqsMessageRetrying` e `SqsConsumerFaulted` aparecem quando o pacote `MB.ScopedDataSync.Messaging.Aws` está no host. O offset, o delete e o loop estão no README do adaptador. `OutboxRelayFaulted` aparece no serviço que publica, quando `AddScopedDataSyncOutboxRelay` está no host.
 
 ```csharp
 services.AddSingleton<IScopedDataSyncErrorHandler, OpsSyncErrorHandler>();

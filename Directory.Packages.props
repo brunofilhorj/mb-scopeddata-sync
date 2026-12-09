@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="AWSSDK.KeyManagementService" Version="4.1.1.1" />
+    <PackageVersion Include="AWSSDK.SimpleNotificationService" Version="4.1.0.4" />
+    <PackageVersion Include="AWSSDK.SQS" Version="4.1.0.4" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <PackageVersion Include="Azure.Security.KeyVault.Keys" Version="4.10.2" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />

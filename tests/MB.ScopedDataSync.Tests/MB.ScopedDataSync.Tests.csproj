@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Observability\MB.ScopedDataSync.Observability.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Producer\MB.ScopedDataSync.Producer.csproj" />
     <ProjectReference Include="..\..\src\MB.ScopedDataSync.Messaging.Kafka\MB.ScopedDataSync.Messaging.Kafka.csproj" />
+    <ProjectReference Include="..\..\src\MB.ScopedDataSync.Messaging.Aws\MB.ScopedDataSync.Messaging.Aws.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

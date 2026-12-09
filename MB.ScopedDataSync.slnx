@@ -11,6 +11,7 @@
     <Project Path="src/MB.ScopedDataSync.Observability/MB.ScopedDataSync.Observability.csproj" />
     <Project Path="src/MB.ScopedDataSync.Producer/MB.ScopedDataSync.Producer.csproj" />
     <Project Path="src/MB.ScopedDataSync.Messaging.Kafka/MB.ScopedDataSync.Messaging.Kafka.csproj" />
+    <Project Path="src/MB.ScopedDataSync.Messaging.Aws/MB.ScopedDataSync.Messaging.Aws.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MB.ScopedDataSync.Tests/MB.ScopedDataSync.Tests.csproj" />
