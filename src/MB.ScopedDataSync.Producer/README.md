@@ -38,7 +38,7 @@ services.AddScopedDataSyncOutboxRelay(relay =>
 
 `AddScopedDataSyncKafkaProducer` fica em `MB.ScopedDataSync.Messaging.Kafka` e registra `IOutboxKafkaPublisher`. `AddScopedDataSyncOutboxRelay` sobe o hosted service que chama `DispatchAsync`. Lote com linhas volta na hora. Lote vazio espera `IdleDelay`, no padrão 1 segundo, em lotes de 100. Falha de reserva ou de envio não marca `published_at_utc`, avisa `OutboxRelayFaulted` e o loop continua. Uma segunda chamada do relay lança.
 
-Um transporte que não seja Kafka implementa `IOutboxKafkaPublisher` e não chama `AddScopedDataSyncKafkaProducer`. Registrar os dois falha na composição. Um publisher acrescentado depois falha na subida do host.
+`MB.ScopedDataSync.Messaging.Aws` implementa o mesmo `IOutboxKafkaPublisher` com `AddScopedDataSyncSnsProducer`. Não chame os dois produtores: a segunda composição falha. Um publisher acrescentado depois falha na subida do host. O bootstrap SNS está no README desse pacote.
 
 ## appsettings
 
@@ -109,7 +109,7 @@ O consumidor aplica com `incoming.Version > current.Version`. Reentrega da mesma
 
 ## Snapshot inicial sob demanda
 
-Para atender consumidores que habilitaram `RequestSnapshotOnMissing`, o serviço produtor registra uma fonte que monta o snapshot atual. O adapter Kafka recebe o pedido e publica o resultado no tópico normal do escopo por `IScopedEventPublisher`; a versão é alocada e a outbox gravada pela mesma transação usada nas demais publicações.
+Para atender consumidores que habilitaram `RequestSnapshotOnMissing`, o serviço produtor registra uma fonte que monta o snapshot atual. O adapter de mensagem recebe o pedido e publica o resultado no tópico do escopo por `IScopedEventPublisher`; a versão é alocada e a outbox gravada pela mesma transação usada nas demais publicações. O exemplo abaixo é Kafka. SNS usa `AddScopedDataSyncSnsSnapshotSource` no README de `MB.ScopedDataSync.Messaging.Aws`.
 
 ```csharp
 services.AddScopedDataSyncKafkaSnapshotSource<

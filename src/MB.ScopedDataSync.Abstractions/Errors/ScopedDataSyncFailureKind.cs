@@ -18,5 +18,11 @@ public enum ScopedDataSyncFailureKind
     KafkaConsumerFaulted = 3,
 
     /// <summary>O relay da outbox falhou ao reservar ou publicar um lote. O loop continua e a linha segue sem <c>published_at_utc</c>.</summary>
-    OutboxRelayFaulted = 4
+    OutboxRelayFaulted = 4,
+
+    /// <summary>O consumidor SQS não gravou o evento. A mensagem volta depois de um visibility timeout curto.</summary>
+    SqsMessageRetrying = 5,
+
+    /// <summary>Receive, delete ou visibility do SQS falhou. O loop do consumidor continua.</summary>
+    SqsConsumerFaulted = 6
 }

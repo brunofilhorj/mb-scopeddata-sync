@@ -5,6 +5,9 @@ using MB.ScopedDataSync.Encryption;
 using MB.ScopedDataSync.Abstractions.Reading;
 using MB.ScopedDataSync.Caching.InMemory.DependencyInjection;
 using MB.ScopedDataSync.Consumer.DependencyInjection;
+using MB.ScopedDataSync.Messaging.Aws.DependencyInjection;
+using MB.ScopedDataSync.Messaging.Aws.Dispatch;
+using MB.ScopedDataSync.Messaging.Aws.Hosting;
 using MB.ScopedDataSync.Messaging.Kafka.DependencyInjection;
 using MB.ScopedDataSync.Messaging.Kafka.Dispatch;
 using MB.ScopedDataSync.Messaging.Kafka.Hosting;
@@ -239,6 +242,106 @@ public sealed class ScopedPayloadCryptographyTests
         Assert.Null(read.Data);
         Assert.Equal(1, read.Freshness.ConsecutiveFailures);
     }
+
+    [Fact]
+    public async Task Sqs_consumer_decrypts_the_sns_message_before_applying()
+    {
+        const string topic = "arn:aws:sns:us-east-1:123456789012:entity-positions";
+        var keyProvider = new TestDataKeyProvider();
+        using var producerCryptography = CreateCryptography(EncryptionMode.PerEvent, keyProvider);
+        var outbox = new InMemoryEventOutbox();
+        var publisher = new ScopedEventPublisher(outbox, TimeProvider.System, producerCryptography);
+        var published = await publisher.PublishAsync(
+            new PublishEntityEventRequest<PositionSnapshot>(
+                "inv-1",
+                "positions",
+                topic,
+                new PositionSnapshot("PETR4", 10)));
+        var message = OutboxKafkaMessage.Create(published);
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IDataKeyProvider>(keyProvider);
+        services.AddScopedDataSyncEncryption(encryption =>
+        {
+            encryption.RequireEncryptedPayloads = true;
+            encryption.ForScope("positions", options =>
+            {
+                options.Mode = EncryptionMode.PerEvent;
+                options.KeyProvider = keyProvider.Name;
+                options.KeyId = "positions-v1";
+            });
+        });
+        services.AddScopedDataSync<PositionSnapshot>(builder =>
+        {
+            builder.WithScope("positions");
+            builder.UseInMemoryCache();
+            builder.FromSqsQueue("https://sqs.us-east-1.amazonaws.com/123456789012/positions");
+        });
+        await using var serviceProvider = services.BuildServiceProvider();
+        var binding = Assert.Single(serviceProvider.GetServices<ISqsQueueBinding>());
+
+        var decision = await binding.HandleAsync(
+            serviceProvider,
+            SnsNotification(topic, message.Value),
+            CancellationToken.None);
+        var read = await serviceProvider.GetRequiredService<IScopeReader<PositionSnapshot>>()
+            .ReadAsync("inv-1");
+
+        Assert.Equal(SqsCommitDecision.Delete, decision);
+        Assert.Equal(new PositionSnapshot("PETR4", 10), read.Data);
+    }
+
+    [Fact]
+    public async Task Sqs_consumer_rejects_plaintext_when_encryption_is_required()
+    {
+        const string topic = "arn:aws:sns:us-east-1:123456789012:entity-positions";
+        var services = new ServiceCollection();
+        services.AddScopedDataSyncEncryption(encryption =>
+        {
+            encryption.RequireEncryptedPayloads = true;
+            encryption.ForScope("positions", options =>
+            {
+                options.Mode = EncryptionMode.PerEvent;
+                options.KeyProvider = "Test";
+                options.KeyId = "positions-v1";
+            });
+        });
+        services.AddScopedDataSync<PositionSnapshot>(builder =>
+        {
+            builder.WithScope("positions");
+            builder.UseInMemoryCache();
+            builder.FromSqsQueue("https://sqs.us-east-1.amazonaws.com/123456789012/positions");
+        });
+        await using var serviceProvider = services.BuildServiceProvider();
+        var binding = Assert.Single(serviceProvider.GetServices<ISqsQueueBinding>());
+        var plaintextMessage = JsonSerializer.Serialize(new
+        {
+            entityId = "inv-1",
+            scope = "positions",
+            version = 1,
+            occurredAtUtc = DateTimeOffset.UtcNow,
+            payload = new PositionSnapshot("PETR4", 10)
+        });
+
+        var decision = await binding.HandleAsync(
+            serviceProvider,
+            SnsNotification(topic, plaintextMessage),
+            CancellationToken.None);
+        var read = await serviceProvider.GetRequiredService<IScopeReader<PositionSnapshot>>()
+            .ReadAsync("inv-1");
+
+        Assert.Equal(SqsCommitDecision.Delete, decision);
+        Assert.Null(read.Data);
+        Assert.Equal(1, read.Freshness.ConsecutiveFailures);
+    }
+
+    private static string SnsNotification(string topicArn, string message)
+        => JsonSerializer.Serialize(new
+        {
+            Type = "Notification",
+            TopicArn = topicArn,
+            Message = message
+        });
 
     private static ScopedPayloadCryptography CreateCryptography(
         EncryptionMode mode,

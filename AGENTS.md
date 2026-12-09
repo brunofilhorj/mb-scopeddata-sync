@@ -14,6 +14,7 @@ Regras para alterar `MB.ScopedDataSync`, bibliotecas .NET 10 empacotadas no NuGe
 | `src/MB.ScopedDataSync.Observability` | `MB.ScopedDataSync.Observability` | `Meter` e `ActivitySource` opcionais; dashboard Grafana e regras Prometheus no pacote, sem exporter |
 | `src/MB.ScopedDataSync.Producer` | `MB.ScopedDataSync.Producer` | `Version` monotônica e outbox na mesma transação |
 | `src/MB.ScopedDataSync.Messaging.Kafka` | `MB.ScopedDataSync.Messaging.Kafka` | Hosted service opcional para eventos por escopo e pedidos de snapshot inicial |
+| `src/MB.ScopedDataSync.Messaging.Aws` | `MB.ScopedDataSync.Messaging.Aws` | SNS na publicação da outbox e SQS na leitura; snapshot inicial opcional pela mesma cerca de versão |
 | `src/MB.ScopedDataSync.Encryption` | `MB.ScopedDataSync.Encryption` | AES-GCM/HKDF e envelope de payload cifrado opcional |
 | `src/MB.ScopedDataSync.Encryption.AwsKms` | `MB.ScopedDataSync.Encryption.AwsKms` | Provider de data key via AWS KMS |
 | `src/MB.ScopedDataSync.Encryption.AzureKeyVault` | `MB.ScopedDataSync.Encryption.AzureKeyVault` | Provider de data key via Azure Key Vault/Managed HSM |
@@ -28,9 +29,9 @@ Projetos em `tests/`, `samples/` e `integration/` mantêm `IsPackable=false` e `
 
 Leitura com hit de cache não consulta o banco. Miss, ou payload expirado, lê o store de banco e reidrata o cache pela mesma cerca de versão. Se o upsert do banco recusar o evento, o cache não avança.
 
-O domínio recebe `IScopeReader<T>`. `IProjectionUpdater<T>` fica registrado apenas com a chave `ScopedDataSyncServiceKeys.EventConsumer` e marcado com `EventConsumerOnly`. `MB.ScopedDataSync.Messaging.Kafka` é o adaptador opcional que abre o consumidor: `FromKafkaTopic` liga o escopo ao tópico e `AddScopedDataSyncKafka` sobe o hosted service. Sem esse pacote, o serviço aplica o envelope com o próprio job.
+O domínio recebe `IScopeReader<T>`. `IProjectionUpdater<T>` fica registrado apenas com a chave `ScopedDataSyncServiceKeys.EventConsumer` e marcado com `EventConsumerOnly`. O adaptador de mensagem é opcional e único: `MB.ScopedDataSync.Messaging.Kafka` (`FromKafkaTopic`, `AddScopedDataSyncKafka`) ou `MB.ScopedDataSync.Messaging.Aws` (`FromSqsQueue`, `AddScopedDataSyncSqs`). Os dois produtores implementam `IOutboxKafkaPublisher`; registrar os dois falha. Sem adaptador, o serviço aplica o envelope com o próprio job.
 
-Snapshot inicial é opt-in por `RequestSnapshotOnMissing`. O consumer envia o pedido Kafka e espera por prazo limitado; o producer busca a fonte autoritativa e publica o snapshot pela mesma versão monotônica e outbox dos demais eventos. Sem o opt-in, `Missing` mantém o comportamento atual.
+Snapshot inicial é opt-in por `RequestSnapshotOnMissing`. O consumer envia o pedido no transporte escolhido e espera por prazo limitado; o producer busca a fonte autoritativa e publica o snapshot pela mesma versão monotônica e outbox dos demais eventos. Sem o opt-in, `Missing` mantém o comportamento atual.
 
 ## Version, staleness e outbox
 
@@ -52,8 +53,8 @@ Snapshot inicial é opt-in por `RequestSnapshotOnMissing`. O consumer envia o pe
 
 Comentários apenas em contratos públicos, na ordenação por `Version`, na política de staleness e cooldown, na atomicidade e nos pontos de extensão (`CacheProviderRegistration<T>`, `DatabaseStoreRegistration<T>`, scripts e SQL).
 
-Testes xUnit em `tests/MB.ScopedDataSync.Tests`: ordenação e idempotência, builder com um cache e store de banco opcional, cooldown, snapshot opcional no `Missing`, geração da outbox, decisão de offset do consumidor Kafka e cifragem/decifragem nos dois modos. SQL e Lua são o contrato dos passos atômicos que não sobem banco nem Redis no teste unitário. Os testes Kafka não abrem broker.
+Testes xUnit em `tests/MB.ScopedDataSync.Tests`: ordenação e idempotência, builder com um cache e store de banco opcional, cooldown, snapshot opcional no `Missing`, geração da outbox, decisão de offset do consumidor Kafka, delete ou retry do consumidor SQS e cifragem/decifragem nos dois modos. SQL e Lua são o contrato dos passos atômicos que não sobem banco nem Redis no teste unitário. Os testes Kafka não abrem broker. Os testes SNS e SQS não abrem a AWS.
 
-`samples/MB.ScopedDataSync.InMemoryExample` mostra o producer e o consumer ligados por `OutboxKafkaMessage`, com outbox e cache em memória. `samples/MB.ScopedDataSync.ObservabilityLocal` sobe um host com `/metrics`, Prometheus e Grafana para o dashboard do pacote. `integration/MB.ScopedDataSync.Containers` executa o SQL e o Lua via Testcontainers e pula o teste quando `docker info` falha.
+`samples/MB.ScopedDataSync.InMemoryExample` mostra o producer e o consumer ligados por `OutboxKafkaMessage`, com outbox e cache em memória. `samples/MB.ScopedDataSync.ObservabilityLocal` sobe um host com `/metrics`, Prometheus e Grafana para o dashboard do pacote. `samples/MB.ScopedDataSync.AwsLocal` sobe LocalStack (SNS/SQS) e Postgres, publica pela outbox no SNS, consome pela fila SQS e exercita `RequestSnapshotOnMissing`. `integration/MB.ScopedDataSync.Containers` executa o SQL e o Lua via Testcontainers e pula o teste quando `docker info` falha.
 
 `dotnet test MB.ScopedDataSync.slnx` é a verificação mínima antes de empacotar.
